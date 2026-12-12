@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dev-dist/
+.vite/
+*.local
+.DS_Store
+*.csv
+updated_*.tcx
+updated_*.gpx

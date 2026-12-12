@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none';"
+    />
+    <meta name="theme-color" content="#0b1120" />
+    <meta
+      name="description"
+      content="Offline-first Zero-Trust Web-App zum Zusammenführen passiver Garmin-Watch-Herzfrequenzdaten mit TCX-Aktivitäten via Cubic-Spline-Interpolation."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>TCX HeartRate Merger — Offline PWA</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+              <path
+                d="M2 13h4l2.5-7 3.5 14 3-10 2 3h5"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+          <div>
+            <h1>TCX HeartRate Merger</h1>
+            <p class="subtitle">Cubic Spline HR-Interpolation &bull; Web Worker Engine</p>
+          </div>
+        </div>
+
+        <div class="status-badges">
+          <span class="badge badge-security" title="Content-Security-Policy: connect-src 'none' — Kein Netzwerkzugriff möglich">
+            <span class="dot dot-emerald"></span>
+            Zero-Trust CSP (<code>connect-src 'none'</code>)
+          </span>
+          <span id="offline-badge" class="badge badge-offline" title="Service Worker Status">
+            <span class="dot dot-amber"></span>
+            <span id="offline-badge-text">PWA wird initialisiert&hellip;</span>
+          </span>
+          <button id="install-pwa-btn" class="btn btn-ghost btn-sm hidden" type="button">
+            App installieren
+          </button>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- Step 1: Inputs -->
+        <section class="card" aria-labelledby="step1-heading">
+          <div class="card-header">
+            <span class="step-pill">Schritt 1</span>
+            <h2 id="step1-heading">Aktivitätsdatei (.tcx) &amp; Herzfrequenzdaten (.json)</h2>
+          </div>
+
+          <div class="input-grid">
+            <!-- TCX Dropzone -->
+            <div class="input-panel">
+              <label class="panel-label" for="tcx-file-input">1. Garmin Aktivität (.tcx)</label>
+              <div
+                id="tcx-dropzone"
+                class="dropzone"
+                tabindex="0"
+                role="button"
+                aria-label="TCX-Datei hier ablegen oder auswählen"
+              >
+                <input id="tcx-file-input" type="file" accept=".tcx,application/xml,text/xml" class="sr-only" />
+                <div class="dropzone-icon" aria-hidden="true">&#128196;</div>
+                <p class="dropzone-title"><code>.tcx</code> Datei hier ablegen</p>
+                <p class="dropzone-hint">oder klicken zum Auswählen (Radcomputer / Garmin Connect Export)</p>
+                <div id="tcx-file-meta" class="file-meta hidden"></div>
+              </div>
+            </div>
+
+            <!-- HR JSON Input (File or Direct Paste) -->
+            <div class="input-panel">
+              <div class="panel-label-row">
+                <span class="panel-label">2. Garmin Watch Herzfrequenz (.json)</span>
+                <div class="tab-group" role="tablist" aria-label="HR Eingabemodus">
+                  <button
+                    id="tab-hr-file"
+                    class="tab-btn active"
+                    type="button"
+                    role="tab"
+                    aria-selected="true"
+                  >
+                    JSON-Datei
+                  </button>
+                  <button
+                    id="tab-hr-paste"
+                    class="tab-btn"
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                  >
+                    DevTools Paste
+                  </button>
+                </div>
+              </div>
+
+              <!-- File Mode -->
+              <div
+                id="hr-dropzone"
+                class="dropzone"
+                tabindex="0"
+                role="button"
+                aria-label="HR-JSON-Datei hier ablegen oder auswählen"
+              >
+                <input id="hr-file-input" type="file" accept=".json,application/json" class="sr-only" />
+                <div class="dropzone-icon" aria-hidden="true">&#128147;</div>
+                <p class="dropzone-title"><code>hr.json</code> Datei hier ablegen</p>
+                <p class="dropzone-hint">unterstützt vollen <code>dailyheartrate</code> Response oder <code>heartRateValues</code> Array</p>
+                <div id="hr-file-meta" class="file-meta hidden"></div>
+              </div>
+
+              <!-- Direct Paste Mode -->
+              <div id="hr-paste-panel" class="paste-panel hidden">
+                <textarea
+                  id="hr-json-textarea"
+                  class="json-textarea"
+                  rows="6"
+                  spellcheck="false"
+                  placeholder='{"heartRateValues": [[1740268800000, 64], [1740268920000, 68], ...]} oder direktes [[ts, bpm], ...] Array aus den DevTools einfügen...'
+                ></textarea>
+                <div id="hr-paste-meta" class="file-meta hidden"></div>
+              </div>
+            </div>
+          </div>
+
+          <details class="help-details">
+            <summary>Anleitung: Passiv aufgezeichnete HR-Werte aus Garmin Connect kopieren</summary>
+            <ol class="help-list">
+              <li>
+                Öffne <code>https://connect.garmin.com/modern/heart-rate/YYYY-MM-DD/0</code> (Datum der Aktivität einsetzen).
+              </li>
+              <li>
+                Öffne die Browser-DevTools (<code>F12</code>) &rarr; Tab <strong>Netzwerk (Network)</strong> &rarr; Seite neu laden.
+              </li>
+              <li>
+                Nach <code>dailyheartrate</code> filtern, den Request auswählen und im Tab <strong>Antwort (Response)</strong> den kompletten JSON-Inhalt kopieren.
+              </li>
+              <li>
+                Den kopierten Text oben im Tab <strong>DevTools Paste</strong> direkt einfügen (kein Speichern als Datei nötig).
+              </li>
+            </ol>
+          </details>
+
+          <div class="options-bar">
+            <div class="checkbox-group">
+              <label class="checkbox-label">
+                <input id="opt-overwrite-hr" type="checkbox" checked />
+                <span>Bestehende HR-Werte in TCX überschreiben</span>
+              </label>
+              <label class="checkbox-label">
+                <input id="opt-update-laps" type="checkbox" checked />
+                <span>Lap-Zusammenfassungen (Avg/Max BPM) neu berechnen</span>
+              </label>
+            </div>
+
+            <button id="merge-btn" class="btn btn-primary" type="button" disabled>
+              <span id="merge-btn-spinner" class="spinner hidden" aria-hidden="true"></span>
+              <span id="merge-btn-label">Zusammenführen &amp; Interpolieren</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Diagnostics / Plausibility Alert Container -->
+        <div id="alerts-container" class="alerts-container" aria-live="polite"></div>
+
+        <!-- Results Section (Hidden until merge completes) -->
+        <div id="results-section" class="results-section hidden">
+          <!-- Step 2: Plausibility & Telemetry KPIs -->
+          <section class="card" aria-labelledby="step2-heading">
+            <div class="card-header">
+              <span class="step-pill">Schritt 2</span>
+              <h2 id="step2-heading">Plausibilitäts-Check &amp; Telemetrie-Kennzahlen</h2>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <span class="kpi-label">HR-Stützpunkte (Watch)</span>
+                <strong id="kpi-anchors" class="kpi-value">&mdash;</strong>
+                <span id="kpi-method" class="kpi-sub">&mdash;</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">Interpolierte Trackpoints</span>
+                <strong id="kpi-interpolated" class="kpi-value">&mdash;</strong>
+                <span id="kpi-total-tp" class="kpi-sub">&mdash;</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">Herzfrequenz (Min / &Oslash; / Max)</span>
+                <strong id="kpi-hr-range" class="kpi-value">&mdash;</strong>
+                <span id="kpi-clamped" class="kpi-sub">&mdash;</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">Aktivität &amp; Struktur</span>
+                <strong id="kpi-duration" class="kpi-value">&mdash;</strong>
+                <span id="kpi-structure" class="kpi-sub">&mdash;</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Step 3: Visual Preview -->
+          <section class="card" aria-labelledby="step3-heading">
+            <div class="card-header card-header-split">
+              <div class="card-header-left">
+                <span class="step-pill">Schritt 3</span>
+                <h2 id="step3-heading">Visuelle Vorschau (Cubic Spline vs. Watch-Messpunkte)</h2>
+              </div>
+              <div class="chart-legend">
+                <span class="legend-item">
+                  <span class="legend-swatch swatch-spline"></span>
+                  Interpolierte Kurve
+                </span>
+                <span class="legend-item">
+                  <span class="legend-swatch swatch-anchor"></span>
+                  Watch-Stützpunkte (2-Min)
+                </span>
+              </div>
+            </div>
+
+            <div id="chart-hover-readout" class="chart-readout">
+              Bewege den Mauszeiger oder Finger über den Graphen, um einzelne Trackpoints zu prüfen.
+            </div>
+
+            <div class="chart-wrapper">
+              <canvas id="hr-preview-canvas"></canvas>
+            </div>
+          </section>
+
+          <!-- Step 4: Client-side Export -->
+          <section class="card" aria-labelledby="step4-heading">
+            <div class="card-header">
+              <span class="step-pill">Schritt 4</span>
+              <h2 id="step4-heading">Client-seitiger Export</h2>
+            </div>
+
+            <div class="export-bar">
+              <div class="export-info">
+                <p class="export-title">Bereit zum Download (100% lokal im Browser generiert)</p>
+                <p id="export-filename-hint" class="export-sub"></p>
+              </div>
+              <div class="export-actions">
+                <button id="download-tcx-btn" class="btn btn-primary" type="button">
+                  TCX herunterladen
+                </button>
+                <button id="download-gpx-btn" class="btn btn-secondary" type="button">
+                  GPX herunterladen
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <p>
+          Verarbeitung erfolgt vollständig lokal im Web Worker &bull; Keine Server-Uploads &bull;
+          Python-CLI weiterhin unter <code>legacy-python/</code> verfügbar.
+        </p>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
