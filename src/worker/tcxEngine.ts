@@ -521,13 +521,6 @@ export function mergeHeartRateIntoTcx(
   }
 
   // 6. Reconstruct TCX XML in strict XSD order without losing Laps, Tracks, or Extensions
-  // Build map from lapIndex -> LapSpan for efficient lap-scoped offset replacement
-  const lapByIndex = new Map<number, LapSpan>();
-  for (const lap of laps) {
-    lapByIndex.set(lap.lapIndex, lap);
-  }
-
-  // Group trackpoints by lapIndex in original document offset order
   const tpsByLap = new Map<number, TrackpointRecord[]>();
   for (const tp of trackpoints) {
     let list = tpsByLap.get(tp.lapIndex);
@@ -542,7 +535,6 @@ export function mergeHeartRateIntoTcx(
   let xmlCursor = 0;
 
   for (const lap of laps) {
-    // Copy everything before this <Lap> verbatim
     outputTcx += xml.slice(xmlCursor, lap.startOffset);
 
     const lapTps = tpsByLap.get(lap.lapIndex) || [];
@@ -571,7 +563,6 @@ export function mergeHeartRateIntoTcx(
     xmlCursor = lap.endOffset;
   }
 
-  // Copy everything after the last </Lap> verbatim (Author, Footer, etc.)
   outputTcx += xml.slice(xmlCursor);
 
   // 7. Build optional GPX 1.1 export

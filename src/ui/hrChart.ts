@@ -24,6 +24,10 @@ export class HrPreviewChart {
     this.bindPointerEvents();
   }
 
+  public destroy(): void {
+    this.resizeObserver.disconnect();
+  }
+
   public setData(points: ChartPoint[]): void {
     this.points = points;
     this.hoverIndex = null;
